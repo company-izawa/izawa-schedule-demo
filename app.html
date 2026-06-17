@@ -599,12 +599,13 @@ async function deleteSiteWeek(site,iso){const dm=dayMap(),changes={};
 function personDay(iso){const d=dayMap()[iso],sel=curPerson;
   if(d){const sites=d.assignments.filter(a=>a.people.some(p=>dispName(p)===sel)).map(a=>a.site);if(sites.length)return{state:'site',sites};
     if((d.off||[]).includes(sel))return{state:'rest'};}
+  if(isVar(sel))return present(sel,iso)?{state:'factory'}:{state:'none'};   // 変則：出勤日のみ工場、他は空欄
   if(isExternal(sel))return{state:isGroup(sel)?'none':'rest'};   // 現場のみ（会社グループは空欄）
   return present(sel,iso)?{state:'factory'}:{state:jsWd(iso)===0?'none':'rest'};}
 function renderPerson(){
   if(!curPerson){main.innerHTML='<p style="color:#6b7280">上の人員から1名選んでください。</p>';return}
   const weeks=weeksOfMonth(),T=todayIso();let nSite=0,nFac=0,nRest=0;
-  const plabel=isGroup(curPerson)?'会社・応援（現場のみ）':isExternal(curPerson)?'外注（現場のみ）':facS.includes(curPerson)?'社員（工場メンバー）':'外注・常駐（工場メンバー）';
+  const plabel=isGroup(curPerson)?'会社・応援（現場のみ）':isVar(curPerson)?'社員（変則・工場のみ）':isExternal(curPerson)?'外注（現場のみ）':facS.includes(curPerson)?'社員（工場メンバー）':'外注・常駐（工場メンバー）';
   let html=`<div class="week scroll"><div class="week-h">${esc(curPerson)} さんの予定（${plabel}）</div><div class="grid gmin">`;
   html+=WD.map((x,i)=>`<div class="mh ${i===0?'sun':''} ${i===6?'sat':''}">${x}</div>`).join('');
   weeks.forEach(w=>w.forEach(d=>{const{d:dd}=ymd(d.date);const wd=jsWd(d.date);
@@ -722,16 +723,42 @@ function drawVar(){
   for(let day=1;day<=last;day++){const iso=`${y}-${String(m).padStart(2,'0')}-${String(day).padStart(2,'0')}`;const wd=jsWd(iso);
     const on=workSet(iso).has(varPerson);const dis=wd===0;
     cells+=`<div class="vcell ${on?'on':''} ${wd===0?'sun':''} ${wd===6?'sat':''} ${dis?'dis':''}" ${dis?'':`data-day="${iso}"`}>${day}<br><span style="font-size:10px">${WD[wd]}</span></div>`;}
-  b.innerHTML=`<div class="note">${esc(varPerson)} が自社工場に出る日をタップ（青＝出勤）。提出された勤務表どおりに選んでください。日曜は工場休み。</div>
+  b.innerHTML=`<div class="note">${esc(varPerson)} が自社工場に出る日をタップ（青＝出勤）。日曜は工場休み。期間でまとめて設定も可。</div>
     <div style="display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:8px">
       <button class="btn gray" id="vPrev">‹</button><b>${varMonth.replace('-','年')}月</b><button class="btn gray" id="vNext">›</button></div>
-    <div class="vgrid">${cells}</div>`;
+    <div class="vgrid">${cells}</div>
+    <div style="border-top:1px dashed var(--line);margin-top:12px;padding-top:10px">
+      <div style="font-size:12px;font-weight:700;margin-bottom:4px">期間でまとめて設定</div>
+      <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+        <input type="date" id="vFrom" style="border:1px solid var(--line);border-radius:7px;padding:6px"><span>〜</span>
+        <input type="date" id="vTo" style="border:1px solid var(--line);border-radius:7px;padding:6px">
+        <label style="font-size:12px;display:flex;align-items:center;gap:4px"><input type="checkbox" id="vWd" checked>平日のみ</label></div>
+      <div style="display:flex;gap:6px;margin-top:8px">
+        <button class="btn primary" id="vSet">この期間を出勤に</button>
+        <button class="btn gray" id="vClr">この期間を取消（休み）</button></div></div>`;
   b.querySelector('#vPrev').onclick=()=>{varMonth=shiftMonth(varMonth,-1);drawVar();};
   b.querySelector('#vNext').onclick=()=>{varMonth=shiftMonth(varMonth,1);drawVar();};
   b.querySelectorAll('[data-day]').forEach(c=>c.onclick=async()=>{const iso=c.dataset.day;const d=dayMap()[iso]||{date:iso,assignments:[],off:[],work:[]};
     const s={assignments:JSON.parse(JSON.stringify(d.assignments||[])),off:[...(d.off||[])],work:[...(d.work||[])]};
     if(s.work.includes(varPerson))s.work=s.work.filter(x=>x!==varPerson);else s.work.push(varPerson);
     await applyDayChanges({[iso]:s});});
+  async function bulkVar(on){
+    const s=b.querySelector('#vFrom').value, e=b.querySelector('#vTo').value, wdOnly=b.querySelector('#vWd').checked;
+    if(!s||!e){alert('開始日と終了日を選んでください');return;}
+    const dm=dayMap(),changes={};const fmtD=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    let cur=new Date(s+'T00:00:00'),end=new Date(e+'T00:00:00');
+    while(cur<=end){const iso=fmtD(cur),wd=cur.getDay();
+      if(wd!==0 && !(wdOnly&&wd===6)){const d=dm[iso]||{date:iso,assignments:[],off:[],work:[]};
+        const st={assignments:JSON.parse(JSON.stringify(d.assignments||[])),off:[...(d.off||[])],work:[...(d.work||[])]};
+        const has=st.work.includes(varPerson);
+        if(on&&!has)st.work.push(varPerson); else if(!on&&has)st.work=st.work.filter(x=>x!==varPerson);
+        if(on!==has)changes[iso]=st;}
+      cur.setDate(cur.getDate()+1);}
+    if(!Object.keys(changes).length){alert('変更対象がありませんでした');return;}
+    await applyDayChanges(changes, `${varPerson} の出勤を${Object.keys(changes).length}日分${on?'設定':'取消'}`);
+  }
+  b.querySelector('#vSet').onclick=()=>bulkVar(true);
+  b.querySelector('#vClr').onclick=()=>bulkVar(false);
 }
 document.getElementById('ovvClose').onclick=()=>{document.getElementById('ovv').classList.remove('on');varPerson=null;};
 document.getElementById('ovv').onclick=e=>{if(e.target.id==='ovv'){document.getElementById('ovv').classList.remove('on');varPerson=null;}};
