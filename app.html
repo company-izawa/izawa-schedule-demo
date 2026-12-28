@@ -324,7 +324,7 @@ const TYPES={A:"A 社員・常駐（現場＋工場）",B:"B 常駐（工場の�
 const FAC='__FAC__', OFF='__OFF__';
 const WD=['日','月','火','水','木','金','土'];
 let app,auth,db, user=null, role=null;
-let data={days:[]}, ptype={}, editors=[], viewers=[], facS=[], facG=[], facV=[], gc={};
+let data={days:[]}, ptype={}, editors=[], viewers=[], rollers=[], facS=[], facG=[], facV=[], gc={};
 let view="site", curPerson=null, cursor=null, started=false;
 let rollDate=todayIso(), needScroll=true, gotDays=false, gotCfg=false, lastToday=todayIso(), pinned=false, showOthers=false;
 if('scrollRestoration' in history)history.scrollRestoration='manual';
@@ -364,8 +364,7 @@ async function onAuth(u){
   document.getElementById('login').style.display='none';
   document.getElementById('app').style.display='block';
   document.getElementById('who').textContent=email;
-  const rt=document.getElementById('roletag');
-  rt.textContent= role==='editor'?'編集者':'閲覧者'; rt.className='roletag '+(role==='editor'?'editor':'viewer');
+  showRole();
   document.getElementById('gear').style.display = role==='editor'?'':'none';
   document.getElementById('importBtn').style.display = role==='editor'?'':'none';
   document.getElementById('memberBtn').style.display = role==='editor'?'':'none';
@@ -374,6 +373,10 @@ async function onAuth(u){
   if(!started){ started=true; subscribe(); }
 }
 
+// 点呼係＝閲覧者のうち、当日の点呼だけ付けられる人（予定は変えられない）
+function isRoller(){return role==='viewer'&&!!user&&rollers.includes((user.email||'').toLowerCase());}
+function showRole(){const rt=document.getElementById('roletag');
+  rt.textContent=role==='editor'?'編集者':isRoller()?'点呼係':'閲覧者'; rt.className='roletag '+(role==='editor'?'editor':'viewer');}
 // ---------- realtime subscribe ----------
 function subscribe(){
   onSnapshot(collection(db,'days'), snap=>{
@@ -387,8 +390,8 @@ function subscribe(){
   });
   onSnapshot(doc(db,'config','app'), s=>{
     const c=s.exists()?s.data():{};
-    ptype=c.ptype||{}; editors=c.editors||[]; viewers=c.viewers||[]; facS=c.facS||[]; facG=c.facG||[]; facV=c.facV||[]; gc=c.gc||{};
-    gotCfg=true;render();
+    ptype=c.ptype||{}; editors=c.editors||[]; viewers=c.viewers||[]; rollers=c.rollers||[]; facS=c.facS||[]; facG=c.facG||[]; facV=c.facV||[]; gc=c.gc||{};
+    gotCfg=true;showRole();render();
   });
 }
 
@@ -521,7 +524,7 @@ document.addEventListener('visibilitychange',()=>{
 // ---------- 工場点呼（朝礼の点呼）----------
 function renderToday(){
   const iso=rollDate,d=dayMap()[iso]||{assignments:[]},done=rolled(iso),m=rollMap(iso);
-  const can=role==='editor'&&iso<=todayIso();
+  const can=(role==='editor'&&iso<=todayIso())||(isRoller()&&iso===todayIso());
   const r=factoryRows(iso),list=[...r.S,...r.G],total=list.reduce((s,p)=>s+facCount(p,iso),0);
   const plan=planRows(iso),planIn=new Set([...plan.S,...plan.G]),off=offOf(iso);
   let html=`<div class="rcard"><h2>🏭 ${dayLabel(iso)} 工場にいる人　${total}名</h2>${rollTag(iso)}
@@ -553,7 +556,7 @@ function rollDefault(p,d,iso){if(!isGroup(p))return 1;if(facAll().includes(p))re
 async function setRoll(iso,person,n){
   const roll={m:{[person]:n}};
   if(iso===todayIso())roll.at=new Date().toTimeString().slice(0,5);
-  const o={date:iso,weekday:WD[jsWd(iso)],roll};if(!dayMap()[iso])o.assignments=[];
+  const o=dayMap()[iso]?{roll}:{date:iso,weekday:WD[jsWd(iso)],assignments:[],roll};
   try{await setDoc(doc(db,'days',iso),o,{merge:true});}catch(e){alert('点呼を保存できませんでした：'+e.message);}
 }
 function memoHtml(a,cls){return a.memo?`<span class="${cls}" ${cls==='mmemo'?'style="display:block"':''}>${esc(a.memo)}</span>`:'';}
@@ -991,12 +994,13 @@ document.getElementById('ovs').onclick=e=>{if(e.target.id==='ovs')document.getEl
 document.getElementById('memberBtn').onclick=()=>{
   const b=document.getElementById('ovmBody');
   function listHtml(title,arr,key){return `<h4 style="margin:10px 0 4px">${title}</h4>`+
-    arr.map(em=>`<div class="memrow"><span class="em">${esc(em)}</span><button class="lnk" data-del="${key}" data-em="${esc(em)}">削除</button></div>`).join('')+
+    arr.filter(Boolean).map(em=>{const on=rollers.includes(em.toLowerCase());return `<div class="memrow"><span class="em">${esc(em)}</span><span>${key==='viewers'?`<button class="btn ${on?'primary':'gray'}" style="padding:5px 10px;font-size:12px" data-roller="${esc(em.toLowerCase())}">${on?'〇 点呼係':'点呼係にする'}</button> `:''}<button class="lnk" data-del="${key}" data-em="${esc(em)}">削除</button></span></div>`;}).join('')+
     `<div style="display:flex;gap:6px;margin-top:6px"><input id="add_${key}" placeholder="メールを追加" style="flex:1;border:1px solid var(--line);border-radius:8px;padding:7px"><button class="btn gray" data-add="${key}">追加</button></div>`;}
-  b.innerHTML=`<div class="note">編集者＝書込み可。閲覧者＝見るだけ。ここに登録したメールの人が、同じメールでログインすると入れます（先にFirebaseでアカウント作成が必要）。</div>`+
+  b.innerHTML=`<div class="note">編集者＝書込み可。閲覧者＝見るだけ。点呼係＝見るだけ＋当日の点呼。ここに登録したメールの人が、同じメールでログインすると入れます（先にFirebaseでアカウント作成が必要）。</div>`+
     listHtml('編集者','editors'===0?[]:editors,'editors')+listHtml('閲覧者',viewers,'viewers');
-  async function commit(next){try{await setDoc(doc(db,'config','app'),next,{merge:true});toast('メンバーを更新');}catch(e){alert('更新失敗：'+e.message);}}
-  b.querySelectorAll('[data-del]').forEach(x=>x.onclick=()=>{const k=x.dataset.del;const arr=(k==='editors'?editors:viewers).filter(e=>e!==x.dataset.em);commit({[k]:arr});});
+  async function commit(next){try{await setDoc(doc(db,'config','app'),next,{merge:true});toast('メンバーを更新');document.getElementById('memberBtn').click();}catch(e){alert('更新失敗：'+e.message);}}
+  b.querySelectorAll('[data-del]').forEach(x=>x.onclick=()=>{const k=x.dataset.del;const arr=(k==='editors'?editors:viewers).filter(e=>e!==x.dataset.em);const n={[k]:arr};if(k==='viewers')n.rollers=rollers.filter(e=>e!==x.dataset.em.toLowerCase());commit(n);});
+  b.querySelectorAll('[data-roller]').forEach(x=>x.onclick=()=>{const em=x.dataset.roller;commit({rollers:rollers.includes(em)?rollers.filter(e=>e!==em):[...rollers,em]});});
   b.querySelectorAll('[data-add]').forEach(x=>x.onclick=()=>{const k=x.dataset.add;const v=document.getElementById('add_'+k).value.trim().toLowerCase();
     if(!v)return;const arr=[...new Set([...(k==='editors'?editors:viewers),v])];commit({[k]:arr});});
   document.getElementById('ovm').classList.add('on');
