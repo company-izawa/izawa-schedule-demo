@@ -167,8 +167,28 @@
   .mfac .facn,.mrest .facn{font-weight:500;color:#334155}
   .mrest{margin-top:6px;font-size:13px;color:#9a3412;font-weight:700}
   .mfac b{font-size:16px}
+  .site .memo{display:block;margin-top:3px;padding:2px 5px;background:#fef9c3;color:#713f12;border-radius:5px;font-weight:700;font-size:11px;white-space:pre-wrap;overflow-wrap:anywhere}
+  .mmemo{margin-top:5px;padding:4px 9px;background:#fef9c3;color:#713f12;border-radius:7px;font-weight:700;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}
+  .rtag{display:inline-block;font-size:10.5px;font-weight:700;border-radius:9px;padding:1px 7px;background:#16a34a;color:#fff}
+  .rtag.plan{background:#e2e8f0;color:#475569}
+  /* 工場点呼 */
+  #menuBtn{display:none}
+  .rcard{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:14px;margin-bottom:14px}
+  .rcard h2{margin:0 0 4px;font-size:18px}.rcard h4{margin:14px 0 6px;font-size:13px;color:var(--sub)}
+  .rbig{font-size:21px;font-weight:700;line-height:1.7}
+  .rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+  .rsec{border-top:1px solid #cbd5e1;margin-top:12px;padding-top:12px}
+  .rbtn{border:2px solid var(--line);background:#fff;border-radius:12px;padding:9px 4px;cursor:pointer;font-family:inherit;color:var(--ink);min-height:54px}
+  .rbtn b{display:block;font-size:16px}.rbtn span{display:block;font-size:11px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rbtn.on{background:#dcfce7;border-color:#16a34a}.rbtn.on b::before{content:"〇 ";color:#16a34a}
+  .rnum{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:4px;font-size:14px;font-weight:700;white-space:nowrap}
+  #app.vtoday :is(#undo,#assignBtn,#bulkBtn,#gear,#importBtn,#memberBtn){display:none!important}
+  .rnum button{width:34px;height:32px;border:1px solid var(--line);border-radius:8px;background:#fff;font-size:17px;cursor:pointer}
   @media(max-width:760px){
+    #menuBtn{display:inline-block}
     header h1{font-size:14px}.tabs{width:100%;justify-content:center}.tabs button{flex:1;padding:9px 6px}
+    #app:not(.menu) :is(#assignBtn,#bulkBtn,#gear,#importBtn,#memberBtn,#logout,#roletag){display:none!important}
+    .toolbar .spacer{display:none}
     .toolbar{gap:6px}.toolbar .cur{min-width:96px;font-size:14px}
     .grid.gmin{min-width:660px}
     main{padding:10px}
@@ -201,6 +221,7 @@
   <h1>井澤鉄工所　社内日程表</h1>
   <span class="who" id="who"></span>
   <div class="tabs">
+    <button data-v="today">工場点呼</button>
     <button data-v="site" class="on">現場ビュー</button>
     <button data-v="person">個人ビュー</button>
     <button data-v="factory">工場ビュー</button>
@@ -216,6 +237,7 @@
   <div id="ctx" class="people-row"></div>
   <div class="spacer"></div>
   <span class="roletag" id="roletag"></span>
+  <button class="ghost" id="menuBtn">☰ メニュー</button>
   <button class="ghost" id="undo" style="display:none">↩ 元に戻す</button>
   <button class="ghost" id="assignBtn" style="display:none">🧑 人員一括</button>
   <button class="ghost" id="bulkBtn" style="display:none">🔁 一括変更</button>
@@ -304,6 +326,10 @@ const WD=['日','月','火','水','木','金','土'];
 let app,auth,db, user=null, role=null;
 let data={days:[]}, ptype={}, editors=[], viewers=[], facS=[], facG=[], facV=[], gc={};
 let view="site", curPerson=null, cursor=null, started=false;
+let rollDate=todayIso(), needScroll=true, gotDays=false, gotCfg=false, lastToday=todayIso(), pinned=false, showOthers=false;
+if('scrollRestoration' in history)history.scrollRestoration='manual';
+// app.html?v=today で開くと「工場点呼」から始まる（総務のブックマーク用）
+if(new URLSearchParams(location.search).get('v')==='today')setView('today');
 
 // ---------- boot ----------
 try{
@@ -354,15 +380,15 @@ function subscribe(){
     const days=[]; snap.forEach(d=>days.push(d.data()));
     days.sort((a,b)=>a.date<b.date?-1:1);
     data.days=days;
-    if(!cursor){ const months=monthsList(); const t=todayIso().slice(0,7);
-      cursor = months.includes(t)?t:(months[0]||t); }
+    gotDays=true;
+    if(!cursor)cursor=todayIso().slice(0,7);
     render();
     if(document.getElementById('ovv').classList.contains('on'))drawVar();
   });
   onSnapshot(doc(db,'config','app'), s=>{
     const c=s.exists()?s.data():{};
     ptype=c.ptype||{}; editors=c.editors||[]; viewers=c.viewers||[]; facS=c.facS||[]; facG=c.facG||[]; facV=c.facV||[]; gc=c.gc||{};
-    render();
+    gotCfg=true;render();
   });
 }
 
@@ -408,7 +434,17 @@ function workSet(iso){const d=dayMap()[iso];return new Set(d&&d.work?d.work:[]);
 function present(p,iso){const w=jsWd(iso);if(w===0)return false;
   if(isVar(p))return workSet(iso).has(p);          // 変則勤務（鈴木など）＝出勤申告した日のみ
   if(offOf(iso).has(p))return false;if(w===6)return workSet(iso).has(p);return true;}
-function factoryRows(iso){const on=onSiteBase(iso);const social=facS.concat(facV);
+// 点呼：day.roll={m:{名前:人数(0=取消)},at:'HH:MM'}。1人でも〇があれば、その日の工場欄は予定ではなく点呼の実績になる
+function rollMap(iso){const d=dayMap()[iso];return (d&&d.roll&&d.roll.m)||{};}
+function rolled(iso){return Object.values(rollMap(iso)).some(n=>n>0);}
+function rollTag(iso){
+  if(rolled(iso)){const at=dayMap()[iso].roll.at;return `<span class="rtag">点呼済${at?' '+esc(at):''}</span>`;}
+  return iso===todayIso()&&jsWd(iso)!==0?'<span class="rtag plan">予定・点呼まだ</span>':'';}
+function factoryRows(iso){
+  if(rolled(iso)){const m=rollMap(iso),here=p=>m[p]>0,all=facAll();
+    return {S:facS.concat(facV).filter(here).concat(Object.keys(m).filter(p=>here(p)&&!all.includes(p))),G:facG.filter(here)};}
+  return planRows(iso);}
+function planRows(iso){const on=onSiteBase(iso);const social=facS.concat(facV);
   return {S:social.filter(p=>!on.has(p)&&present(p,iso)), G:facG.filter(p=>!on.has(p)&&present(p,iso))};}
 function factoryList(iso){const r=factoryRows(iso);return r.S.concat(r.G);}
 function weekDates(iso){let s=new Date(iso+'T00:00:00');s.setDate(s.getDate()-jsWd(iso));const out=[];
@@ -448,34 +484,102 @@ const main=document.getElementById('main');
 function isMobile(){return window.innerWidth<=700;}
 function render(){
   if(!cursor)return;
-  document.getElementById('curMonth').textContent=cursor.replace('-','年')+'月';
+  lastToday=todayIso();
+  document.querySelector('.toolbar').style.top=document.querySelector('header').offsetHeight+'px';
+  document.getElementById('curMonth').textContent=view==='today'?dayLabel(rollDate):cursor.replace('-','年')+'月';
   buildCtx();
-  if(view==='site'){isMobile()?renderSiteMobile():renderSite();}
+  if(view==='today'||cursor!==todayIso().slice(0,7))main.style.paddingBottom='';
+  if(view==='today')renderToday();
+  else if(view==='site'){isMobile()?renderSiteMobile():renderSite();}
   else if(view==='person')renderPerson();else renderFactory();
+  // 開いた直後だけ当日へ移動（以後の自動更新では、見ている位置を動かさない）
+  if(needScroll&&gotDays&&gotCfg){needScroll=false;if(view!=='today'&&cursor===todayIso().slice(0,7)&&isMobile())goToday();}
 }
+function dayLabel(iso){const{m,d}=ymd(iso);return `${m}/${d}（${WD[jsWd(iso)]}）`;}
+// 今日の位置へ移動。スマホでは、指で触るまで今日に固定する（ログイン時のキーボードの開閉などで動いても戻す）
+function goToday(){
+  if(!isMobile()){scrollToToday();return;}
+  pinned=true;scrollToToday();[100,400,1000,2000].forEach(ms=>setTimeout(rePin,ms));}
+function rePin(){if(pinned&&view!=='today'&&cursor===todayIso().slice(0,7))scrollToToday();}
+['touchstart','mousedown','wheel','keydown'].forEach(ev=>window.addEventListener(ev,()=>{pinned=false;},{capture:true,passive:true}));
+window.addEventListener('scroll',rePin,{passive:true});
+if(window.visualViewport)visualViewport.addEventListener('resize',rePin);
+function scrollToToday(){
+  const el=main.querySelector('.mday.today,.dhead.today,.cellbox.today');if(!el)return;
+  const hd=document.querySelector('header').offsetHeight,tb=document.querySelector('.toolbar');
+  const top=Math.max(hd,parseInt(getComputedStyle(tb).top,10)+tb.offsetHeight);
+  const y=el.getBoundingClientRect().top+window.scrollY-top-8;
+  // 月末でも今日を上端に出せるよう、足りない分だけ下に余白を足す
+  if(isMobile()){main.style.paddingBottom='';const lack=y+window.innerHeight-document.documentElement.scrollHeight;if(lack>0)main.style.paddingBottom=(lack+20)+'px';}
+  if(Math.abs(window.scrollY-y)>1)window.scrollTo(0,y);}
+function setView(v){view=v;document.getElementById('app').classList.toggle('vtoday',v==='today');document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x.dataset.v===v));}
+// 前日から開いたままのスマホでも、日付が変わっていたら当日に切り替える
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState!=='visible'||!cursor||lastToday===todayIso()||document.querySelector('.ov.on'))return;
+  rollDate=todayIso();cursor=rollDate.slice(0,7);needScroll=true;render();});
+
+// ---------- 工場点呼（朝礼の点呼）----------
+function renderToday(){
+  const iso=rollDate,d=dayMap()[iso]||{assignments:[]},done=rolled(iso),m=rollMap(iso);
+  const can=role==='editor'&&iso<=todayIso();
+  const r=factoryRows(iso),list=[...r.S,...r.G],total=list.reduce((s,p)=>s+facCount(p,iso),0);
+  const plan=planRows(iso),planIn=new Set([...plan.S,...plan.G]),off=offOf(iso);
+  let html=`<div class="rcard"><h2>🏭 ${dayLabel(iso)} 工場にいる人　${total}名</h2>${rollTag(iso)}
+    <div class="rbig">${list.map(p=>esc(facDisp(p,iso))).join('・')||'－'}</div>${done?'':'<div class="count">※点呼前のため、工程表からの予定です。実際とは違うことがあります。</div>'}</div>`;
+  if(can){
+    const btn=p=>{const n=m[p]||0,g=isGroup(p);
+      const site=d.assignments.filter(a=>a.people.some(x=>dispName(x)===p)).map(a=>a.site).join('、');
+      const sub=site?'現場：'+site:planIn.has(p)?'':off.has(p)?'休みの予定':'出勤予定なし';
+      return `<div><button class="rbtn ${n>0?'on':''}" style="width:100%" data-roll="${esc(p)}" title="${esc(sub)}"><b>${esc(g&&n>0?p+n:p)}</b>${sub?`<span>${esc(sub)}</span>`:''}</button>`+
+        (g&&n>0?`<div class="rnum"><button data-step="-1" data-p="${esc(p)}">−</button>${n}名<button data-step="1" data-p="${esc(p)}">＋</button></div>`:'')+'</div>';};
+    const sec=a=>a.length?`<div class="rgrid rsec">${a.map(btn).join('')}</div>`:'';
+    const members=facS.concat(facV,facG),onSite=[...onSiteBase(iso)].filter(p=>!members.includes(p));
+    const extra=members.concat(onSite,Object.keys(m).filter(p=>!members.includes(p)&&!onSite.includes(p))).filter(p=>!planIn.has(p));
+    const came=extra.filter(p=>m[p]>0),others=extra.filter(p=>!(m[p]>0));
+    html+=`<div class="rcard"><h2>朝礼の点呼</h2><div class="count">来ている人をタップして〇。もう一度タップで取り消し。〇を付けるとすぐ全員の画面に反映されます。</div>${sec(plan.S)}${sec(plan.G)}${sec(came)}
+      ${others.length?`<button class="btn gray" id="othersBtn" style="width:100%;margin-top:14px">${showOthers?'▲ 予定外の人を閉じる':'＋ 予定外の人を選ぶ（現場・休みの予定の人）'}</button>${showOthers?sec(others):''}`:''}</div>`;
+  }
+  html+=`<div class="rcard"><h2>現場に出ている人</h2>`+(d.assignments.map(a=>{const c=colorOf(a.site);
+    return `<div class="msite" style="border-left:5px solid ${c}"><div class="msite-n" style="color:${c}">${esc(a.site)}</div><div>${a.people.map(p=>`<span class="mchip">${esc(p)}</span>`).join('')}</div>${memoHtml(a,'mmemo')}</div>`;}).join('')||'<div class="count">－</div>')+
+    (off.size?`<div class="mrest">🏖 休み　<span class="facn">${[...off].map(esc).join('・')}</span></div>`:'')+'</div>';
+  main.innerHTML=html;
+  main.querySelectorAll('[data-roll]').forEach(b=>b.onclick=()=>{const p=b.dataset.roll;setRoll(iso,p,m[p]>0?0:rollDefault(p,d,iso));});
+  const ob=document.getElementById('othersBtn');if(ob)ob.onclick=()=>{showOthers=!showOthers;render();};
+  main.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{const p=b.dataset.p;setRoll(iso,p,Math.max(0,(m[p]||0)+ +b.dataset.step));});
+}
+// 〇を付けたときの人数：工程表に「応援4」のように人数があればその数、なければ設定の人数
+function rollDefault(p,d,iso){if(!isGroup(p))return 1;if(facAll().includes(p))return effectiveCount(p,iso);
+  let n=0;d.assignments.forEach(a=>a.people.forEach(x=>{if(dispName(x)===p){const k=x.match(/(\d+)$/);n+=k?+k[1]:1;}}));return n||1;}
+async function setRoll(iso,person,n){
+  const roll={m:{[person]:n}};
+  if(iso===todayIso())roll.at=new Date().toTimeString().slice(0,5);
+  const o={date:iso,weekday:WD[jsWd(iso)],roll};if(!dayMap()[iso])o.assignments=[];
+  try{await setDoc(doc(db,'days',iso),o,{merge:true});}catch(e){alert('点呼を保存できませんでした：'+e.message);}
+}
+function memoHtml(a,cls){return a.memo?`<span class="${cls}" ${cls==='mmemo'?'style="display:block"':''}>${esc(a.memo)}</span>`:'';}
 let _rsz;window.addEventListener('resize',()=>{clearTimeout(_rsz);_rsz=setTimeout(()=>render(),200);});
 function renderSiteMobile(){
   const days=[];weeksOfMonth().forEach(w=>w.forEach(d=>{if(!d._out&&!d._hidden)days.push(d);}));
   if(!days.length){main.innerHTML='<p style="color:#6b7280">この月の表示がありません。</p>';return}
   const T=todayIso(),ed=role==='editor';
   let html='';
-  if(ed)html+='<div class="dndhint">スマホは各日を<b>タップ</b>で編集できます（並べ替えのドラッグはPC向け）。</div>';
   days.forEach(d=>{const wd=jsWd(d.date);const{m,d:dd}=ymd(d.date);
     const r=factoryRows(d.date);const list=[...r.S,...r.G];const total=list.reduce((s,p)=>s+facCount(p,d.date),0);
     const off=d.off||[];let inner='';
     d.assignments.forEach(a=>{const c=colorOf(a.site);
-      inner+=`<div class="msite" style="border-left:5px solid ${c}"><div class="msite-n" style="color:${c}">${esc(a.site)}</div><div>${a.people.map(p=>`<span class="mchip">${esc(p)}</span>`).join('')}</div></div>`;});
-    inner+=`<div class="mfac">🏭 自社工場 <b>${total}</b>名　<span class="facn">${list.map(p=>esc(facDisp(p,d.date))).join('・')||'－'}</span></div>`;
+      inner+=`<div class="msite" style="border-left:5px solid ${c}"><div class="msite-n" style="color:${c}">${esc(a.site)}</div><div>${a.people.map(p=>`<span class="mchip">${esc(p)}</span>`).join('')}</div>${memoHtml(a,'mmemo')}</div>`;});
+    inner+=`<div class="mfac">🏭 自社工場 <b>${total}</b>名 ${rollTag(d.date)}　<span class="facn">${list.map(p=>esc(facDisp(p,d.date))).join('・')||'－'}</span></div>`;
     if(off.length)inner+=`<div class="mrest">🏖 休み　<span class="facn">${off.map(esc).join('・')}</span></div>`;
     html+=`<div class="mday ${d.date===T?'today':''}" data-date="${d.date}"><div class="mday-h ${wd===0?'sun':''} ${wd===6?'sat':''}">${m}/${dd}（${WD[wd]}）${d.date===T?' <span class="todaytag">今日</span>':''}</div><div class="mday-b">${inner}</div></div>`;});
+  if(ed)html+='<div class="dndhint">スマホは各日を<b>タップ</b>で編集できます（並べ替えのドラッグはPC向け）。</div>';
   main.innerHTML=html;
   if(ed)main.querySelectorAll('.mday').forEach(el=>el.onclick=()=>openEdit(el.dataset.date));
 }
 function chipHtml(p,date,loc,ed,disp){return `<span class="chip ${isExternal(p)?'spot':''}" ${ed?`draggable="true" data-person="${esc(p)}" data-date="${date}" data-loc="${esc(loc)}"`:''}>${esc(disp||p)}</span>`;}
 // 会社グループの工場人数（this date時点で有効な人数。ルール gc[base]=[{from,n}] の最新適用）
 function effectiveCount(base,iso){const rules=(gc[base]||[]).slice().sort((a,b)=>a.from<b.from?-1:1);let n=1;for(const r of rules)if(r.from<=iso)n=r.n;return n;}
-function facCount(p,iso){return isGroup(p)?effectiveCount(dispName(p),iso):1;}
-function facDisp(p,iso){return isGroup(p)?dispName(p)+effectiveCount(dispName(p),iso):p;}
+function facCount(p,iso){if(!isGroup(p))return 1;return rolled(iso)?(rollMap(iso)[p]||0):effectiveCount(dispName(p),iso);}
+function facDisp(p,iso){return isGroup(p)?dispName(p)+facCount(p,iso):p;}
 function renderSite(){
   const weeks=weeksOfMonth();
   if(!weeks.length){main.innerHTML='<p style="color:#6b7280">この月のデータはありません。'+(role==='editor'?'「取込」から投入できます。':'')+'</p>';return}
@@ -494,17 +598,17 @@ function renderSite(){
         const a=d.assignments.find(x=>x.site===site);const t=d.date===T?'today':'';const om=d._out?'omon':'';
         const sattr=`data-date="${d.date}" data-loc="${esc(site)}"`;
         if(a){const chips=a.people.map(p=>chipHtml(p,d.date,site,ed)).join('');
-          html+=`<div class="lc ${ed?'drop':'ro'} ${t} ${om}" ${sattr}><div class="site" style="background:${c}" ${ed?`draggable="true" data-cardsite="${esc(site)}" data-carddate="${d.date}" title="ドラッグで現場ごと移動／Ctrlでコピー"`:''}>${ed?`<span class="cardx" data-date="${d.date}" data-site="${esc(site)}" title="この日の現場を削除">×</span>`:''}<span class="nm">${esc(site)}</span>${chips}</div></div>`;}
+          html+=`<div class="lc ${ed?'drop':'ro'} ${t} ${om}" ${sattr}><div class="site" style="background:${c}" ${ed?`draggable="true" data-cardsite="${esc(site)}" data-carddate="${d.date}" title="ドラッグで現場ごと移動／Ctrlでコピー"`:''}>${ed?`<span class="cardx" data-date="${d.date}" data-site="${esc(site)}" title="この日の現場を削除">×</span>`:''}<span class="nm">${esc(site)}</span>${chips}${memoHtml(a,'memo')}</div></div>`;}
         else html+=`<div class="lc off ${ed?'drop':'ro'} ${t} ${om}" ${sattr}></div>`;});
     });
     // 自社工場レーン（上段＝社員。合計人数を表示。隣月のはみ出し日も実数を表示）
     w.forEach(d=>{if(d._hidden){html+='<div class="lc out"></div>';return;}const t=d.date===T?'today':'';const om=d._out?'omon':'';const r=factoryRows(d.date);
       const total=[...r.S,...r.G].reduce((s,p)=>s+facCount(p,d.date),0);
-      const chips=r.S.map(p=>chipHtml(p,d.date,FAC,ed,facDisp(p,d.date))).join('');
-      html+=`<div class="lc fac ${ed?'drop':'ro'} ${t} ${om}" data-date="${d.date}" data-loc="${FAC}"><div class="facbox2">🏭 自社工場 <b>${total}</b>名</div><div class="facn">${chips||(r.G.length?'':'<span class="count">－</span>')}</div></div>`;});
+      const chips=r.S.map(p=>chipHtml(p,d.date,FAC,ed&&!rolled(d.date),facDisp(p,d.date))).join('');
+      html+=`<div class="lc fac ${ed?'drop':'ro'} ${t} ${om}" data-date="${d.date}" data-loc="${FAC}"><div class="facbox2">🏭 自社工場 <b>${total}</b>名 ${rollTag(d.date)}</div><div class="facn">${chips||(r.G.length?'':'<span class="count">－</span>')}</div></div>`;});
     // 自社工場レーン（下段＝外注）
     w.forEach(d=>{if(d._hidden){html+='<div class="lc out"></div>';return;}const t=d.date===T?'today':'';const om=d._out?'omon':'';const r=factoryRows(d.date);
-      const chips=r.G.map(p=>chipHtml(p,d.date,FAC,ed,facDisp(p,d.date))).join('');
+      const chips=r.G.map(p=>chipHtml(p,d.date,FAC,ed&&!rolled(d.date),facDisp(p,d.date))).join('');
       html+=`<div class="lc facg ${ed?'drop':'ro'} ${t} ${om}" data-date="${d.date}" data-loc="${FAC}"><div class="facn">${chips||'<span class="count">　</span>'}</div></div>`;});
     // 休みレーン
     w.forEach(d=>{if(d._hidden){html+='<div class="lc out"></div>';return;}const t=d.date===T?'today':'';const om=d._out?'omon':'';const off=[...offOf(d.date)];
@@ -552,6 +656,7 @@ function locAdd(s,person,loc,iso){
 function dayState(dm,date){const d=dm[date];return {assignments:d?JSON.parse(JSON.stringify(d.assignments)):[],off:d&&d.off?[...d.off]:[],work:d&&d.work?[...d.work]:[]};}
 async function movePerson(src,tgt,copy){
   if(!src)return; if(src.date===tgt.date&&src.loc===tgt.loc)return;
+  if(tgt.loc===FAC&&rolled(tgt.date)){toast('点呼済みの日は「工場点呼」で直してください');return;}
   const isSite=tgt.loc!==FAC&&tgt.loc!==OFF, doCopy=!!copy&&isSite;
   const dm=dayMap(),state={};
   const st=date=>{if(!(date in state))state[date]=dayState(dm,date);return state[date];};
@@ -570,17 +675,21 @@ async function moveCard(src,tgtDate,copy){
   const tg=st(tgtDate);let ta=tg.assignments.find(a=>a.site===src.site);
   if(!ta){ta={site:src.site,people:[]};tg.assignments.push(ta);}
   people.forEach(p=>{if(!ta.people.includes(p))ta.people.push(p);});
+  if(sa.memo&&!ta.memo)ta.memo=sa.memo;
   const changes={};for(const date in state)changes[date]=state[date];
   await applyDayChanges(changes, copy?`${src.site} をコピー`:`${src.site} を移動`);
 }
 // ---------- 変更の適用＆元に戻す ----------
 let undoStack=[];
 async function writeDay(date,val){
-  const asg=(val&&val.assignments)?val.assignments.filter(a=>a.people.length>0):[];
+  const asg=(val&&val.assignments)?val.assignments.filter(a=>a.people.length>0||a.memo):[];
   const off=(val&&val.off)?val.off:[], work=(val&&val.work)?val.work:[];
-  if(asg.length||off.length||work.length){const o={date,weekday:WD[jsWd(date)],assignments:asg};if(off.length)o.off=off;if(work.length)o.work=work;await setDoc(doc(db,'days',date),o);}
+  const cur=dayMap()[date];
+  if(asg.length||off.length||work.length||(cur&&cur.roll))await putDay(date,WD[jsWd(date)],asg,off,work);
   else await deleteDoc(doc(db,'days',date));
 }
+// 予定の項目だけを書き換える（同じ日の点呼 roll は触らない）
+function putDay(date,weekday,assignments,off,work){return setDoc(doc(db,'days',date),{date,weekday,assignments,off,work},{mergeFields:['date','weekday','assignments','off','work']});}
 async function applyDayChanges(changes,label){
   const dm=dayMap(),before=[];
   for(const date in changes){const d=dm[date];before.push({date,assignments:d?JSON.parse(JSON.stringify(d.assignments)):null,off:d&&d.off?[...d.off]:null,work:d&&d.work?[...d.work]:null});}
@@ -599,6 +708,7 @@ async function deleteSiteWeek(site,iso){const dm=dayMap(),changes={};
 function personDay(iso){const d=dayMap()[iso],sel=curPerson;
   if(d){const sites=d.assignments.filter(a=>a.people.some(p=>dispName(p)===sel)).map(a=>a.site);if(sites.length)return{state:'site',sites};
     if((d.off||[]).includes(sel))return{state:'rest'};}
+  if(rolled(iso)){if(rollMap(iso)[sel]>0)return{state:'factory'};if([...planRows(iso).S,...planRows(iso).G].includes(sel))return{state:'none'};}   // 点呼済みの日は実績優先
   if(isVar(sel))return present(sel,iso)?{state:'factory'}:{state:'none'};   // 変則：出勤日のみ工場、他は空欄
   if(isExternal(sel))return{state:isGroup(sel)?'none':'rest'};   // 現場のみ（会社グループは空欄）
   return present(sel,iso)?{state:'factory'}:{state:jsWd(iso)===0?'none':'rest'};}
@@ -650,22 +760,23 @@ function openEdit(date){
   editDate=date;const d=dayMap()[date]||{date,assignments:[],off:[]};
   document.getElementById('ovTitle').textContent=`${date}（${WD[jsWd(date)]}）の予定`;
   const body=document.getElementById('ovBody');
-  body.innerHTML=`<div class="note">現場名と人員（「、」区切り）を入力。空欄で保存すると削除。会社＋人数表記OK（例：センバ4）。</div><div id="arows"></div><button class="lnk" id="addRow">＋ 現場を追加</button>
+  body.innerHTML=`<div class="note">現場名と人員（「、」区切り）を入力。特記事項は書いたときだけ表示されます。現場名を空欄にして保存すると削除。会社＋人数表記OK（例：センバ4）。</div><div id="arows"></div><button class="lnk" id="addRow">＋ 現場を追加</button>
     <div class="arow" style="margin-top:12px;border-color:#fdba74"><label>🏖 お休み（、区切り）— この日休む人</label><input id="offIn" value="${esc((d.off||[]).join('、'))}"></div>`;
   const rows=body.querySelector('#arows');
-  function addRow(site='',people='',existing=false){const div=document.createElement('div');div.className='arow';
-    div.innerHTML=`<label>現場名</label><input class="s" value="${esc(site)}"><label>人員（、区切り）</label><input class="p" value="${esc(people)}">`+
+  function addRow(site='',people='',existing=false,memo=''){const div=document.createElement('div');div.className='arow';
+    div.innerHTML=`<label>現場名</label><input class="s" value="${esc(site)}"><label>人員（、区切り）</label><input class="p" value="${esc(people)}"><label>特記事項（任意）</label><input class="m" placeholder="例：道路封鎖、100t使用" value="${esc(memo)}">`+
       (existing&&site?`<button class="lnk" data-week="1" style="margin-top:6px;color:#b91c1c">🗑 この現場を今週分まとめて削除</button>`:'');
     rows.appendChild(div);
     const wb=div.querySelector('[data-week]');if(wb)wb.onclick=()=>{if(confirm(`「${site}」を、この週（日〜土）の全日からまとめて削除します。よろしいですか？`)){deleteSiteWeek(site,editDate);closeOv();}};}
-  d.assignments.forEach(a=>addRow(a.site,a.people.join('、'),true));addRow();addRow();
+  d.assignments.forEach(a=>addRow(a.site,a.people.join('、'),true,a.memo||''));addRow();addRow();
   body.querySelector('#addRow').onclick=()=>addRow();
   document.getElementById('ov').classList.add('on');
 }
 document.getElementById('ovSave').onclick=async()=>{
   const rows=[...document.querySelectorAll('#arows .arow')];const asg=[];
   rows.forEach(r=>{const s=r.querySelector('.s').value.trim();const p=r.querySelector('.p').value.trim();
-    if(s)asg.push({site:s,people:p?p.replace(/，/g,'、').split('、').map(x=>x.trim()).filter(Boolean):[]});});
+    const memo=r.querySelector('.m').value.trim();
+    if(s){const a={site:s,people:p?p.replace(/，/g,'、').split('、').map(x=>x.trim()).filter(Boolean):[]};if(memo)a.memo=memo;asg.push(a);}});
   const offv=(document.getElementById('offIn').value||'').trim();
   const off=offv?offv.replace(/，/g,'、').split('、').map(x=>x.trim()).filter(Boolean):[];
   const cur=dayMap()[editDate];const work=cur&&cur.work?cur.work:[];
@@ -679,6 +790,7 @@ document.getElementById('ov').onclick=e=>{if(e.target.id==='ov')closeOv()};
 // ---------- 自社工場 出欠（クリックでON/OFF・土曜管理に便利）----------
 function openFactory(date){
   if(role!=='editor')return;
+  if(rolled(date)){rollDate=date;setView('today');render();window.scrollTo(0,0);return;}   // 点呼済みの日は点呼画面で直す
   const wd=jsWd(date);
   document.getElementById('ovfTitle').textContent=`${date}（${WD[wd]}）の自社工場 出欠`;
   const b=document.getElementById('ovfBody');
@@ -835,7 +947,7 @@ document.getElementById('ovpRun').onclick=async()=>{
   const changes={};let cnt=0;
   data.days.forEach(d=>{ if(!inRange(d.date))return; const a=d.assignments.find(x=>x.site===site); if(!a)return;
     if(skip&&a.people.length>0)return;
-    changes[d.date]={assignments:d.assignments.map(x=>x.site===site?{site,people:[...people]}:{site:x.site,people:[...x.people]}),off:d.off||[],work:d.work||[]};cnt++;});
+    changes[d.date]={assignments:d.assignments.map(x=>x.site===site?{...x,people:[...people]}:{...x,people:[...x.people]}),off:d.off||[],work:d.work||[]};cnt++;});
   if(!cnt){alert('該当する日がありませんでした（範囲内にその現場が無い／既に人員あり）');return;}
   document.getElementById('ovp').classList.remove('on');
   await applyDayChanges(changes,`${site} の人員を${cnt}日分に反映`);
@@ -912,8 +1024,7 @@ document.getElementById('fileInput').onchange=async(e)=>{
     const days=json.days||(Array.isArray(json)?json:null);
     if(Array.isArray(days)){
       let n=0;for(const d of days){if(!d.date)continue;
-        const o={date:d.date,weekday:d.weekday||WD[jsWd(d.date)],assignments:d.assignments||[]};if(d.off&&d.off.length)o.off=d.off;if(d.work&&d.work.length)o.work=d.work;
-        await setDoc(doc(db,'days',d.date),o);
+        await putDay(d.date,d.weekday||WD[jsWd(d.date)],d.assignments||[],d.off||[],d.work||[]);
         n++;prog.textContent=`取込中… ${n}/${days.length}`;}
       prog.textContent=`完了：予定${n}件を反映しました。`;toast('取込完了');did=true;
     }
@@ -925,12 +1036,14 @@ document.getElementById('oviClose').onclick=()=>document.getElementById('ovi').c
 document.getElementById('ovi').onclick=e=>{if(e.target.id==='ovi')document.getElementById('ovi').classList.remove('on')};
 
 // ---------- nav / tabs ----------
-document.getElementById('prev').onclick=()=>{cursor=shiftMonth(cursor,-1);render()};
-document.getElementById('next').onclick=()=>{cursor=shiftMonth(cursor,1);render()};
-document.getElementById('today').onclick=()=>{const t=todayIso().slice(0,7);const m=monthsList();cursor=m.includes(t)?t:(m[0]||t);render()};
+document.getElementById('prev').onclick=()=>move(-1);
+document.getElementById('next').onclick=()=>move(1);
+function move(n){if(view==='today'){const d=new Date(rollDate+'T00:00:00');d.setDate(d.getDate()+n);rollDate=d.toLocaleDateString('sv').slice(0,10);}else cursor=shiftMonth(cursor,n);render();}
+document.getElementById('today').onclick=()=>{rollDate=todayIso();cursor=rollDate.slice(0,7);render();if(view!=='today')goToday();};
 document.getElementById('undo').onclick=doUndo;
+document.getElementById('menuBtn').onclick=()=>document.getElementById('app').classList.toggle('menu');
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{
-  document.querySelectorAll('.tabs button').forEach(x=>x.classList.remove('on'));b.classList.add('on');view=b.dataset.v;
+  setView(b.dataset.v);window.scrollTo(0,0);if(view==='today')rollDate=todayIso();else needScroll=true;
   if(view==='person'&&!curPerson)curPerson=peopleDisplay()[0];render();});
 </script>
 </body>
