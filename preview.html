@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>【確認用2】社内日程表</title>
+<title>【確認用3】社内日程表</title>
 <meta name="theme-color" content="#0f172a">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
@@ -173,12 +173,12 @@
   .rtag.plan{background:#e2e8f0;color:#475569}
   /* 工場点呼 */
   #menuBtn{display:none}
-  .pastbtn{width:100%;margin-bottom:10px;color:var(--sub)}
   .rcard{background:#fff;border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);padding:14px;margin-bottom:14px}
   .rcard h2{margin:0 0 4px;font-size:18px}.rcard h4{margin:14px 0 6px;font-size:13px;color:var(--sub)}
   .rbig{font-size:21px;font-weight:700;line-height:1.7}
   .rgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
-  .rbtn{border:2px solid var(--line);background:#fff;border-radius:12px;padding:9px 4px;cursor:pointer;font-family:inherit;color:var(--ink);min-height:62px}
+  .rsec{border-top:1px solid #cbd5e1;margin-top:12px;padding-top:12px}
+  .rbtn{border:2px solid var(--line);background:#fff;border-radius:12px;padding:9px 4px;cursor:pointer;font-family:inherit;color:var(--ink);min-height:54px}
   .rbtn b{display:block;font-size:16px}.rbtn span{display:block;font-size:11px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .rbtn.on{background:#dcfce7;border-color:#16a34a}.rbtn.on b::before{content:"〇 ";color:#16a34a}
   .rnum{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:4px;font-size:14px;font-weight:700;white-space:nowrap}
@@ -218,7 +218,7 @@
 <!-- ===== アプリ本体 ===== -->
 <div id="app">
 <header>
-  <h1>【確認用2】社内日程表</h1>
+  <h1>【確認用3】社内日程表</h1>
   <span class="who" id="who"></span>
   <div class="tabs">
     <button data-v="today">工場点呼</button>
@@ -326,7 +326,7 @@ const WD=['日','月','火','水','木','金','土'];
 let app,auth,db, user=null, role=null;
 let data={days:[]}, ptype={}, editors=[], viewers=[], facS=[], facG=[], facV=[], gc={};
 let view="site", curPerson=null, cursor=null, started=false;
-let rollDate=todayIso(), needScroll=true, gotDays=false, gotCfg=false, lastToday=todayIso(), showPast=false, showOthers=false;
+let rollDate=todayIso(), needScroll=true, gotDays=false, gotCfg=false, lastToday=todayIso(), pinned=false, showOthers=false;
 if('scrollRestoration' in history)history.scrollRestoration='manual';
 // app.html?v=today で開くと「工場点呼」から始まる（総務のブックマーク用）
 if(new URLSearchParams(location.search).get('v')==='today')setView('today');
@@ -488,6 +488,7 @@ function render(){
   document.querySelector('.toolbar').style.top=document.querySelector('header').offsetHeight+'px';
   document.getElementById('curMonth').textContent=view==='today'?dayLabel(rollDate):cursor.replace('-','年')+'月';
   buildCtx();
+  if(view==='today'||cursor!==todayIso().slice(0,7))main.style.paddingBottom='';
   if(view==='today')renderToday();
   else if(view==='site'){isMobile()?renderSiteMobile():renderSite();}
   else if(view==='person')renderPerson();else renderFactory();
@@ -495,18 +496,27 @@ function render(){
   if(needScroll&&gotDays&&gotCfg){needScroll=false;if(view!=='today'&&cursor===todayIso().slice(0,7)&&isMobile())goToday();}
 }
 function dayLabel(iso){const{m,d}=ymd(iso);return `${m}/${d}（${WD[jsWd(iso)]}）`;}
-// スマホの現場ビューは今日が先頭にあるので一番上へ戻すだけ。それ以外は今日の位置まで動かす
-function goToday(){if(view==='site'&&isMobile())window.scrollTo(0,0);else scrollToToday();}
+// 今日の位置へ移動。スマホでは、指で触るまで今日に固定する（ログイン時のキーボードの開閉などで動いても戻す）
+function goToday(){
+  if(!isMobile()){scrollToToday();return;}
+  pinned=true;scrollToToday();[100,400,1000,2000].forEach(ms=>setTimeout(rePin,ms));}
+function rePin(){if(pinned&&view!=='today'&&cursor===todayIso().slice(0,7))scrollToToday();}
+['touchstart','mousedown','wheel','keydown'].forEach(ev=>window.addEventListener(ev,()=>{pinned=false;},{capture:true,passive:true}));
+window.addEventListener('scroll',rePin,{passive:true});
+if(window.visualViewport)visualViewport.addEventListener('resize',rePin);
 function scrollToToday(){
   const el=main.querySelector('.mday.today,.dhead.today,.cellbox.today');if(!el)return;
   const hd=document.querySelector('header').offsetHeight,tb=document.querySelector('.toolbar');
   const top=Math.max(hd,parseInt(getComputedStyle(tb).top,10)+tb.offsetHeight);
-  window.scrollTo(0,el.getBoundingClientRect().top+window.scrollY-top-8);}
+  const y=el.getBoundingClientRect().top+window.scrollY-top-8;
+  // 月末でも今日を上端に出せるよう、足りない分だけ下に余白を足す
+  if(isMobile()){main.style.paddingBottom='';const lack=y+window.innerHeight-document.documentElement.scrollHeight;if(lack>0)main.style.paddingBottom=(lack+20)+'px';}
+  if(Math.abs(window.scrollY-y)>1)window.scrollTo(0,y);}
 function setView(v){view=v;document.getElementById('app').classList.toggle('vtoday',v==='today');document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x.dataset.v===v));}
 // 前日から開いたままのスマホでも、日付が変わっていたら当日に切り替える
 document.addEventListener('visibilitychange',()=>{
   if(document.visibilityState!=='visible'||!cursor||lastToday===todayIso()||document.querySelector('.ov.on'))return;
-  rollDate=todayIso();cursor=rollDate.slice(0,7);showPast=false;needScroll=true;render();});
+  rollDate=todayIso();cursor=rollDate.slice(0,7);needScroll=true;render();});
 
 // ---------- 工場点呼（朝礼の点呼）----------
 function renderToday(){
@@ -519,15 +529,15 @@ function renderToday(){
   if(can){
     const btn=p=>{const n=m[p]||0,g=isGroup(p);
       const site=d.assignments.filter(a=>a.people.some(x=>dispName(x)===p)).map(a=>a.site).join('、');
-      const sub=site?'現場：'+site:planIn.has(p)?'工場の予定':off.has(p)?'休みの予定':'出勤予定なし';
-      return `<div><button class="rbtn ${n>0?'on':''}" style="width:100%" data-roll="${esc(p)}" title="${esc(sub)}"><b>${esc(g&&n>0?p+n:p)}</b><span>${esc(sub)}</span></button>`+
+      const sub=site?'現場：'+site:planIn.has(p)?'':off.has(p)?'休みの予定':'出勤予定なし';
+      return `<div><button class="rbtn ${n>0?'on':''}" style="width:100%" data-roll="${esc(p)}" title="${esc(sub)}"><b>${esc(g&&n>0?p+n:p)}</b>${sub?`<span>${esc(sub)}</span>`:''}</button>`+
         (g&&n>0?`<div class="rnum"><button data-step="-1" data-p="${esc(p)}">−</button>${n}名<button data-step="1" data-p="${esc(p)}">＋</button></div>`:'')+'</div>';};
-    const sec=(t,a)=>a.length?`<h4>${t}</h4><div class="rgrid">${a.map(btn).join('')}</div>`:'';
+    const sec=a=>a.length?`<div class="rgrid rsec">${a.map(btn).join('')}</div>`:'';
     const members=facS.concat(facV,facG),onSite=[...onSiteBase(iso)].filter(p=>!members.includes(p));
     const extra=members.concat(onSite,Object.keys(m).filter(p=>!members.includes(p)&&!onSite.includes(p))).filter(p=>!planIn.has(p));
     const came=extra.filter(p=>m[p]>0),others=extra.filter(p=>!(m[p]>0));
-    html+=`<div class="rcard"><h2>朝礼の点呼</h2><div class="count">来ている人をタップして〇。もう一度タップで取り消し。〇を付けるとすぐ全員の画面に反映されます。</div>${sec('社員（工場の予定）',plan.S)}${sec('外注（工場の予定）',plan.G)}${planIn.size?'':'<h4>工場の予定の人はいません</h4>'}${sec('予定外で来ている人',came)}
-      ${others.length?`<button class="btn gray" id="othersBtn" style="width:100%;margin-top:14px">${showOthers?'▲ 予定外の人を閉じる':'＋ 予定外の人を選ぶ（現場・休みの予定の人）'}</button>${showOthers?sec('現場・休みの予定の人',others):''}`:''}</div>`;
+    html+=`<div class="rcard"><h2>朝礼の点呼</h2><div class="count">来ている人をタップして〇。もう一度タップで取り消し。〇を付けるとすぐ全員の画面に反映されます。</div>${sec(plan.S)}${sec(plan.G)}${sec(came)}
+      ${others.length?`<button class="btn gray" id="othersBtn" style="width:100%;margin-top:14px">${showOthers?'▲ 予定外の人を閉じる':'＋ 予定外の人を選ぶ（現場・休みの予定の人）'}</button>${showOthers?sec(others):''}`:''}</div>`;
   }
   html+=`<div class="rcard"><h2>現場に出ている人</h2>`+(d.assignments.map(a=>{const c=colorOf(a.site);
     return `<div class="msite" style="border-left:5px solid ${c}"><div class="msite-n" style="color:${c}">${esc(a.site)}</div><div>${a.people.map(p=>`<span class="mchip">${esc(p)}</span>`).join('')}</div>${memoHtml(a,'mmemo')}</div>`;}).join('')||'<div class="count">－</div>')+
@@ -553,9 +563,7 @@ function renderSiteMobile(){
   if(!days.length){main.innerHTML='<p style="color:#6b7280">この月の表示がありません。</p>';return}
   const T=todayIso(),ed=role==='editor';
   let html='';
-  const past=cursor===T.slice(0,7)&&!showPast?days.filter(d=>d.date<T):[];
-  if(past.length)html+=`<button class="btn gray pastbtn" id="pastBtn">▲ 過ぎた日（${dayLabel(past[0].date)}〜）を見る</button>`;
-  days.slice(past.length).forEach(d=>{const wd=jsWd(d.date);const{m,d:dd}=ymd(d.date);
+  days.forEach(d=>{const wd=jsWd(d.date);const{m,d:dd}=ymd(d.date);
     const r=factoryRows(d.date);const list=[...r.S,...r.G];const total=list.reduce((s,p)=>s+facCount(p,d.date),0);
     const off=d.off||[];let inner='';
     d.assignments.forEach(a=>{const c=colorOf(a.site);
@@ -565,8 +573,6 @@ function renderSiteMobile(){
     html+=`<div class="mday ${d.date===T?'today':''}" data-date="${d.date}"><div class="mday-h ${wd===0?'sun':''} ${wd===6?'sat':''}">${m}/${dd}（${WD[wd]}）${d.date===T?' <span class="todaytag">今日</span>':''}</div><div class="mday-b">${inner}</div></div>`;});
   if(ed)html+='<div class="dndhint">スマホは各日を<b>タップ</b>で編集できます（並べ替えのドラッグはPC向け）。</div>';
   main.innerHTML=html;
-  const pb=document.getElementById('pastBtn');
-  if(pb)pb.onclick=()=>{const y=()=>main.querySelector('.mday.today').getBoundingClientRect().top,b=y();showPast=true;render();window.scrollBy(0,y()-b);};
   if(ed)main.querySelectorAll('.mday').forEach(el=>el.onclick=()=>openEdit(el.dataset.date));
 }
 function chipHtml(p,date,loc,ed,disp){return `<span class="chip ${isExternal(p)?'spot':''}" ${ed?`draggable="true" data-person="${esc(p)}" data-date="${date}" data-loc="${esc(loc)}"`:''}>${esc(disp||p)}</span>`;}
@@ -1032,12 +1038,12 @@ document.getElementById('ovi').onclick=e=>{if(e.target.id==='ovi')document.getEl
 // ---------- nav / tabs ----------
 document.getElementById('prev').onclick=()=>move(-1);
 document.getElementById('next').onclick=()=>move(1);
-function move(n){if(view==='today'){const d=new Date(rollDate+'T00:00:00');d.setDate(d.getDate()+n);rollDate=d.toLocaleDateString('sv').slice(0,10);}else{cursor=shiftMonth(cursor,n);showPast=false;}render();}
-document.getElementById('today').onclick=()=>{rollDate=todayIso();cursor=rollDate.slice(0,7);showPast=false;render();if(view!=='today')goToday();};
+function move(n){if(view==='today'){const d=new Date(rollDate+'T00:00:00');d.setDate(d.getDate()+n);rollDate=d.toLocaleDateString('sv').slice(0,10);}else cursor=shiftMonth(cursor,n);render();}
+document.getElementById('today').onclick=()=>{rollDate=todayIso();cursor=rollDate.slice(0,7);render();if(view!=='today')goToday();};
 document.getElementById('undo').onclick=doUndo;
 document.getElementById('menuBtn').onclick=()=>document.getElementById('app').classList.toggle('menu');
 document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{
-  setView(b.dataset.v);window.scrollTo(0,0);if(view==='today')rollDate=todayIso();else{needScroll=true;showPast=false;}
+  setView(b.dataset.v);window.scrollTo(0,0);if(view==='today')rollDate=todayIso();else needScroll=true;
   if(view==='person'&&!curPerson)curPerson=peopleDisplay()[0];render();});
 </script>
 </body>
